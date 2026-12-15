@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Base Científica Planetaria - Catálogo de Muestras</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { color: #38bdf8; }
+    .card { background: #1e293b; padding: 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; border: 1px solid #334155; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    input, select, textarea, button { width: 100%; padding: 0.6rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; box-sizing: border-box; }
+    button { background: #0284c7; border: none; font-weight: bold; cursor: pointer; margin-top: 0.5rem; }
+    button:hover { background: #0369a1; }
+    .btn-danger { background: #dc2626; width: auto; padding: 0.4rem 0.8rem; }
+    .btn-edit { background: #d97706; width: auto; padding: 0.4rem 0.8rem; margin-right: 0.4rem; }
+    .badge { display: inline-block; background: #334155; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; margin-right: 0.3rem; }
+    .checkbox-group { display: flex; gap: 1rem; flex-wrap: wrap; padding: 0.5rem 0; }
+    .checkbox-group label { display: flex; align-items: center; gap: 0.3rem; width: auto; }
+    .checkbox-group input { width: auto; }
+  </style>
+</head>
+<body>
+  <h1>🛸 Base Científica de Exploración Planetaria</h1>
+
+  <div class="card">
+    <label><strong>Modo de comunicación con el servidor:</strong></label>
+    <select id="apiMode" onchange="loadSamples()">
+      <option value="REST">API REST (/api/samples)</option>
+      <option value="GRAPHQL">API GraphQL (/graphql)</option>
+    </select>
+  </div>
+
+  <div class="card">
+    <h2>Registrar Nueva Muestra / Anomalía</h2>
+    <form id="sampleForm" class="grid">
+      <div>
+        <label>Título</label>
+        <input type="text" id="title" required placeholder="Ej. Espora Bioluminiscente" />
+      </div>
+      <div>
+        <label>Sector o Bioma</label>
+        <select id="sector">
+          <option value="Cráter Norte">Cráter Norte</option>
+          <option value="Subsuelo Alpha">Subsuelo Alpha</option>
+          <option value="Zona Abisal">Zona Abisal</option>
+        </select>
+      </div>
+      <div>
+        <label>Estado Actual</label>
+        <select id="status">
+          <option value="Quarantined">Quarantined</option>
+          <option value="Scanning">Scanning</option>
+          <option value="Cataloged">Cataloged</option>
+          <option value="Decommissioned">Decommissioned</option>
+        </select>
+      </div>
+      <div>
+        <label>Fecha de Recolección</label>
+        <input type="datetime-local" id="collectionDate" required />
+      </div>
+      <div style="grid-column: span 2;">
+        <label>Propiedades Detectadas</label>
+        <div class="checkbox-group">
+          <label><input type="checkbox" name="prop" value="Radioactive" /> Radioactive</label>
+          <label><input type="checkbox" name="prop" value="Organic" checked /> Organic</label>
+          <label><input type="checkbox" name="prop" value="Crystalline" /> Crystalline</label>
+          <label><input type="checkbox" name="prop" value="Volatile" /> Volatile</label>
+        </div>
+      </div>
+      <div style="grid-column: span 2;">
+        <label>Descripción</label>
+        <textarea id="description" rows="2" required placeholder="Detalles morfológicos o químicos..."></textarea>
+      </div>
+      <div style="grid-column: span 2;">
+        <button type="submit">Catalogar Muestra</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Muestras Registradas</h2>
+    <div id="samplesList">Cargando...</div>
+  </div>
+
+  <script>
+    const STATUS_MAP_GQL = {
+      'Quarantined': 'QUARANTINED',
+      'Scanning': 'SCANNING',
+      'Cataloged': 'CATALOGED',
+      'Decommissioned': 'DECOMMISSIONED',
+    };
+    const STATUS_GQL_TO_REST = {
+      'QUARANTINED': 'Quarantined',
+      'SCANNING': 'Scanning',
+      'CATALOGED': 'Cataloged',
+      'DECOMMISSIONED': 'Decommissioned',
+    };
+    const SECTOR_MAP_GQL = {
+      'Cráter Norte': 'CRATER_NORTE',
+      'Subsuelo Alpha': 'SUBSUELO_ALPHA',
+      'Zona Abisal': 'ZONA_ABISAL',
+    };
+
+    async function gqlRequest(query, variables = {}) {
+      const res = await fetch('/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables }),
+      });
+      const json = await res.json();
+      if (json.errors) throw new Error(json.errors[0].message);
+      return json.data;
+    }
+
+    async function loadSamples() {
+      const mode = document.getElementById('apiMode').value;
+      const container = document.getElementById('samplesList');
+      try {
+        let samples = [];
+        if (mode === 'REST') {
+          const res = await fetch('/api/samples');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          samples = await res.json();
+        } else {
+          const data = await gqlRequest(
+            `query { samples { id title description status properties collectionDate sector } }`
+          );
+          samples = data.samples;
+        }
+        container.innerHTML = samples.map(s => `
+          <div class="card" style="background:#0f172a;">
+            <strong>${s.title}</strong> <span class="badge">${s.status}</span> <span class="badge">${s.sector}</span>
+            <p>${s.description}</p>
+            <div>${s.properties.map(p => `<span class="badge">#${p}</span>`).join('')}</div>
+            <small style="color:#94a3b8; display:block; margin:0.5rem 0;">ID: ${s.id} | Fecha: ${new Date(s.collectionDate).toLocaleString()}</small>
+            <button class="btn-edit" onclick="cycleStatus('${s.id}', '${s.status}')">Avanzar Estado</button>
+            <button class="btn-danger" onclick="deleteSample('${s.id}')">Eliminar</button>
+          </div>
+        `).join('') || '<p>No hay muestras registradas.</p>';
+      } catch (err) {
+        container.innerHTML = `<p style="color:#f87171;">Error: ${err.message}</p>`;
+      }
+    }
+
+    document.getElementById('sampleForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const mode = document.getElementById('apiMode').value;
+      const props = Array.from(document.querySelectorAll('input[name="prop"]:checked')).map(cb => cb.value);
+      if (!props.length) return alert('Selecciona al menos una propiedad.');
+
+      const rawStatus = document.getElementById('status').value;
+      const rawSector = document.getElementById('sector').value;
+      const basePayload = {
+        title: document.getElementById('title').value,
+        description: document.getElementById('description').value,
+        collectionDate: new Date(document.getElementById('collectionDate').value).toISOString(),
+      };
+
+      if (mode === 'REST') {
+        const res = await fetch('/api/samples', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...basePayload, status: rawStatus, sector: rawSector, properties: props }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return alert(`Error REST: ${JSON.stringify(err.message || res.status)}`);
+        }
+      } else {
+        await gqlRequest(
+          `mutation($input: CreateSampleInput!) { createSample(createSampleInput: $input) { id } }`,
+          {
+            input: {
+              ...basePayload,
+              status: STATUS_MAP_GQL[rawStatus],
+              sector: SECTOR_MAP_GQL[rawSector],
+              properties: props.map(p => p.toUpperCase()),
+            },
+          }
+        );
+      }
+      e.target.reset();
+      loadSamples();
+    });
+
+    async function cycleStatus(id, currentStatus) {
+      const order = ['Quarantined', 'Scanning', 'Cataloged', 'Decommissioned'];
+      const normalized = STATUS_GQL_TO_REST[currentStatus] || currentStatus;
+      const next = order[(order.indexOf(normalized) + 1) % order.length];
+      const mode = document.getElementById('apiMode').value;
+      if (mode === 'REST') {
+        await fetch(`/api/samples/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: next }),
+        });
+      } else {
+        await gqlRequest(
+          `mutation($id: ID!, $input: UpdateSampleInput!) { updateSample(id: $id, updateSampleInput: $input) { id } }`,
+          { id, input: { status: STATUS_MAP_GQL[next] } }
+        );
+      }
+      loadSamples();
+    }
+
+    async function deleteSample(id) {
+      const mode = document.getElementById('apiMode').value;
+      if (mode === 'REST') {
+        await fetch(`/api/samples/${id}`, { method: 'DELETE' });
+      } else {
+        await gqlRequest(`mutation($id: ID!) { removeSample(id: $id) { id } }`, { id });
+      }
+      loadSamples();
+    }
+
+    loadSamples();
+  </script>
+</body>
+</html>
